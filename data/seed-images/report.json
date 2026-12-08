@@ -1,0 +1,486 @@
+{
+  "total": 86,
+  "local": 5,
+  "recovered": 37,
+  "failed": 44,
+  "withImage": 42,
+  "withoutImage": 44,
+  "failedIds": [
+    32,
+    6,
+    10,
+    33,
+    25,
+    84,
+    18,
+    11,
+    5,
+    12,
+    21,
+    13,
+    56,
+    63,
+    35,
+    60,
+    19,
+    86,
+    20,
+    52,
+    57,
+    8,
+    79,
+    54,
+    80,
+    48,
+    59,
+    44,
+    76,
+    43,
+    83,
+    81,
+    53,
+    62,
+    24,
+    64,
+    4,
+    58,
+    3,
+    27,
+    14,
+    30,
+    61,
+    22
+  ],
+  "results": [
+    {
+      "id": 32,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 6,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 39,
+      "status": "ok",
+      "file": "39.jpg"
+    },
+    {
+      "id": 74,
+      "status": "ok",
+      "file": "74.webp"
+    },
+    {
+      "id": 10,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 33,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 65,
+      "status": "ok",
+      "file": "65.webp"
+    },
+    {
+      "id": 25,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 84,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 68,
+      "status": "ok",
+      "file": "68.jpg"
+    },
+    {
+      "id": 38,
+      "status": "ok",
+      "file": "38.webp"
+    },
+    {
+      "id": 73,
+      "status": "local",
+      "file": "oferta-73-massagem.png"
+    },
+    {
+      "id": 18,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 11,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 34,
+      "status": "ok",
+      "file": "34.png"
+    },
+    {
+      "id": 55,
+      "status": "ok",
+      "file": "55.jpg"
+    },
+    {
+      "id": 46,
+      "status": "ok",
+      "file": "46.jpg"
+    },
+    {
+      "id": 41,
+      "status": "ok",
+      "file": "41.jpg"
+    },
+    {
+      "id": 47,
+      "status": "ok",
+      "file": "47.jpg"
+    },
+    {
+      "id": 5,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 37,
+      "status": "ok",
+      "file": "37.webp"
+    },
+    {
+      "id": 51,
+      "status": "ok",
+      "file": "51.jpg"
+    },
+    {
+      "id": 49,
+      "status": "ok",
+      "file": "49.jpg"
+    },
+    {
+      "id": 12,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 40,
+      "status": "ok",
+      "file": "40.jpg"
+    },
+    {
+      "id": 21,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 13,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 72,
+      "status": "local",
+      "file": "oferta-72-cortes.png"
+    },
+    {
+      "id": 23,
+      "status": "ok",
+      "file": "23.webp"
+    },
+    {
+      "id": 85,
+      "status": "ok",
+      "file": "85.png"
+    },
+    {
+      "id": 56,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 29,
+      "status": "ok",
+      "file": "29.webp"
+    },
+    {
+      "id": 31,
+      "status": "ok",
+      "file": "31.webp"
+    },
+    {
+      "id": 63,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 2,
+      "status": "ok",
+      "file": "2.webp"
+    },
+    {
+      "id": 71,
+      "status": "ok",
+      "file": "71.jpg"
+    },
+    {
+      "id": 35,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 60,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 42,
+      "status": "ok",
+      "file": "42.png"
+    },
+    {
+      "id": 50,
+      "status": "ok",
+      "file": "50.jpg"
+    },
+    {
+      "id": 19,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 86,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 45,
+      "status": "ok",
+      "file": "45.jpg"
+    },
+    {
+      "id": 20,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 17,
+      "status": "ok",
+      "file": "17.png"
+    },
+    {
+      "id": 78,
+      "status": "local",
+      "file": "oferta-78-acervo-cartonagem-pro.png"
+    },
+    {
+      "id": 70,
+      "status": "local",
+      "file": "oferta-70-bordado.png"
+    },
+    {
+      "id": 75,
+      "status": "ok",
+      "file": "75.jpg"
+    },
+    {
+      "id": 52,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 26,
+      "status": "ok",
+      "file": "26.webp"
+    },
+    {
+      "id": 36,
+      "status": "ok",
+      "file": "36.png"
+    },
+    {
+      "id": 57,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 8,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 67,
+      "status": "local",
+      "file": "oferta-67-trigger-points.png"
+    },
+    {
+      "id": 1,
+      "status": "ok",
+      "file": "1.jpg"
+    },
+    {
+      "id": 79,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 54,
+      "status": "failed",
+      "reason": "timeout 15s"
+    },
+    {
+      "id": 69,
+      "status": "ok",
+      "file": "69.webp"
+    },
+    {
+      "id": 82,
+      "status": "ok",
+      "file": "82.png"
+    },
+    {
+      "id": 66,
+      "status": "ok",
+      "file": "66.webp"
+    },
+    {
+      "id": 77,
+      "status": "ok",
+      "file": "77.jpg"
+    },
+    {
+      "id": 80,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 48,
+      "status": "failed",
+      "reason": "timeout 15s"
+    },
+    {
+      "id": 59,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 44,
+      "status": "failed",
+      "reason": "timeout 15s"
+    },
+    {
+      "id": 76,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 43,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 83,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 81,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 53,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 28,
+      "status": "ok",
+      "file": "28.png"
+    },
+    {
+      "id": 62,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 24,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 7,
+      "status": "ok",
+      "file": "7.webp"
+    },
+    {
+      "id": 64,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 16,
+      "status": "ok",
+      "file": "16.jpg"
+    },
+    {
+      "id": 4,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 15,
+      "status": "ok",
+      "file": "15.webp"
+    },
+    {
+      "id": 58,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 3,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 27,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 14,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 30,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 61,
+      "status": "failed",
+      "reason": "sem og:image/twitter:image"
+    },
+    {
+      "id": 9,
+      "status": "ok",
+      "file": "9.jpg"
+    },
+    {
+      "id": 22,
+      "status": "failed",
+      "reason": "fetch failed"
+    }
+  ]
+}

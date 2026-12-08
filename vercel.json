@@ -1,0 +1,1 @@
+{"$schema":"https://json.schemastore.org/vercel.json","framework":"vite","rewrites":[{"destination":"/api/index","source":"/api/(.*)"},{"destination":"/index.html","source":"/((?!api/).*)"}]}
