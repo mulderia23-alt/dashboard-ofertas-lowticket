@@ -25,6 +25,7 @@ O repositório é **`mulderia23-alt/dashboard-ofertas-lowticket`** (o parent cri
      openssl rand -hex 32
      ```
      Guarde-o fora do repo (nunca commite, nunca cole no chat). O Muse usa o mesmo valor para chamar `/api/sync/*`.
+     > Rotação: ao trocar o valor, faça um novo deploy (Redeploy ou um push no GitHub) — o deployment em execução só passa a aceitar o token novo depois dele.
 4. **Redeploy**: Vercel → Deployments → ⋯ no último deploy → *Redeploy*.
 
 ## 2. Depois do deploy: migrações + carga inicial
