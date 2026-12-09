@@ -1,7 +1,7 @@
 // API do Dashboard de Ofertas Lowticket.
 // Sem login na UI (igual ao artefato). As rotas /sync/* são protegidas por
 // Bearer token (MUSE_SYNC_TOKEN) — veja README.md.
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type DB } from './db/client.js';
 import * as schema from './db/schema.js';
@@ -60,6 +60,11 @@ type OfferRow = typeof schema.offers.$inferSelect;
 
 function publicOffer(o: OfferRow) {
   // Formato público = o mesmo do offers.json do artefato (snake_case).
+  // Fallback de leitura: se as colunas dedicadas de movimento/prioridade
+  // estiverem nulas (ex.: import antigo), deriva da linha correspondente
+  // no notes — a aba lê sempre o valor efetivo, nunca inventa dado.
+  const mov = o.movementDelta != null ? { delta: o.movementDelta, date: o.movementDate } : parseMovementFromNotes(o.notes);
+  const pri = o.priorityRank != null ? { rank: o.priorityRank, reason: o.priorityReason } : parsePriorityFromNotes(o.notes);
   return {
     id: o.id,
     title: o.title,
@@ -68,7 +73,9 @@ function publicOffer(o: OfferRow) {
     format: o.format,
     funnel: o.funnel,
     price_text: o.priceText,
-    price_value: o.priceValue,
+    // price_value é `real` (float32) no Postgres: 19.9 volta como
+    // 19.899999618530273. Arredonda para 2 casas na saída da API.
+    price_value: o.priceValue != null ? Math.round(o.priceValue * 100) / 100 : null,
     creatives_count: o.creativesCount,
     days_active: o.daysActive,
     ad_start_date: o.adStartDate,
@@ -80,10 +87,10 @@ function publicOffer(o: OfferRow) {
     status: o.status,
     is_favorite: o.isFavorite,
     image_blob_key: o.imageBlobKey,
-    movement_delta: o.movementDelta,
-    movement_date: o.movementDate,
-    priority_rank: o.priorityRank,
-    priority_reason: o.priorityReason,
+    movement_delta: mov?.delta ?? null,
+    movement_date: mov?.date ?? null,
+    priority_rank: pri?.rank ?? null,
+    priority_reason: pri?.reason ?? null,
     created_at: o.createdAt,
     updated_at: o.updatedAt,
     has_image: !!o.imageData,
@@ -236,7 +243,11 @@ route('GET', '/offers', async (db, req, res) => {
         : sort === 'days'
           ? [desc(schema.offers.daysActive), desc(schema.offers.id)]
           : sort === 'price'
-            ? [asc(sql`${schema.offers.priceValue} NULLS LAST`), desc(schema.offers.id)]
+            ? // `asc(sql`… NULLS LAST`)` gerava SQL inválido
+              // (`price_value NULLS LAST asc`): o `asc` do Drizzle é
+              // acrescentado DEPOIS do fragmento. A expressão SQL crua já
+              // traz ASC + NULLS LAST na ordem certa do Postgres.
+              [sql`${schema.offers.priceValue} ASC NULLS LAST`, desc(schema.offers.id)]
             : [desc(schema.offers.creativesCount), desc(schema.offers.daysActive), desc(schema.offers.id)];
 
   const totalRows = await db.select({ n: sql<number>`count(*)` }).from(schema.offers).where(where);
@@ -745,6 +756,8 @@ export async function handleDashboardApi(req: ReqLike, res: ResLike): Promise<vo
     return sendError(res, 404, `Rota não encontrada: ${method} ${path}`);
   } catch (e) {
     console.error('[dashboard] erro na API:', e);
-    return sendError(res, 500, (e as Error).message || 'Erro interno.');
+    // Nunca expor detalhe interno (ex.: a consulta SQL que falhou) na
+    // resposta: o banner de erro da UI mostraria o SQL cru.
+    return sendError(res, 500, 'Erro interno do servidor. Tente novamente.');
   }
 }

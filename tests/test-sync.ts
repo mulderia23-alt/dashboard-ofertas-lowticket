@@ -118,6 +118,28 @@ async function main() {
   r = await call('/api/offers', { method: 'POST', body: JSON.stringify(testOffer) }, false);
   check('createOffer rejeita duplicata por library_url (409)', r.status === 409, `HTTP ${r.status} ${JSON.stringify(r.data)}`);
 
+  // 9b. ordenação por menor preço (regressão: `asc(sql`… NULLS LAST`)`
+  // gerava `price_value NULLS LAST asc`, SQL inválido, e o banner de erro
+  // expunha a consulta). Cria ofertas com preços 30 / sem preço / 5 e
+  // confere a ordem crescente com nulos no fim.
+  const priceOffers = [
+    { ...testOffer, title: 'TESTE Sync — Preço 30', price_text: 'R$ 30', price_value: 30, library_url: 'https://www.facebook.com/ads/library/?id=9999999999999997', sales_url: 'https://exemplo-teste.invalid/pagina-3' },
+    { ...testOffer, title: 'TESTE Sync — Sem preço', price_text: '', price_value: null, library_url: 'https://www.facebook.com/ads/library/?id=9999999999999996', sales_url: 'https://exemplo-teste.invalid/pagina-4' },
+    { ...testOffer, title: 'TESTE Sync — Preço 5', price_text: 'R$ 5', price_value: 5, library_url: 'https://www.facebook.com/ads/library/?id=9999999999999995', sales_url: 'https://exemplo-teste.invalid/pagina-5' }
+  ];
+  for (const o of priceOffers) await call('/api/sync/offers', { method: 'POST', body: JSON.stringify(o) });
+  r = await call('/api/offers?q=teste-sync&sort=price&per_page=10', { method: 'GET' }, false);
+  const priceVals = (r.data.offers ?? []).map((o: any) => o.price_value);
+  const priceNums = priceVals.filter((v: any) => v != null);
+  check(
+    'sort=price ordena crescente com nulos no fim',
+    r.status === 200 &&
+      priceNums.length >= 3 &&
+      priceNums.every((v: number, i: number) => i === 0 || v >= priceNums[i - 1]) &&
+      priceVals.slice(priceNums.length).every((v: any) => v === null),
+    JSON.stringify(priceVals)
+  );
+
   // 10. limpeza: apaga as ofertas de teste
   const list = await call('/api/offers?q=teste-sync&per_page=10', { method: 'GET' }, false);
   for (const o of list.data.offers ?? []) {

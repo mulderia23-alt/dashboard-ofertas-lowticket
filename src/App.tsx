@@ -54,6 +54,12 @@ const FORMATS = ['PDF', 'Mapa visual', 'Atlas', 'Info-app', 'Aplicativo'];
 const FUNNELS = ['Pagina', 'VSL', 'TSL', 'Quiz'];
 const FUNNEL_LABEL: Record<string, string> = { Pagina: 'Página', VSL: 'VSL', TSL: 'TSL', Quiz: 'Quiz' };
 
+// Critério real do filtro de mineração: anúncio ativo há 20+ dias e
+// 15–90 criativos por produto.
+const OUT_MIN_DAYS = 20;
+const OUT_MIN_CREATIVES = 15;
+const OUT_MAX_CREATIVES = 90;
+
 async function api(path: string, init?: RequestInit): Promise<any> {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) }, ...init });
   const data = await res.json().catch(() => ({}));
@@ -68,6 +74,35 @@ function fileToBase64(file: File): Promise<string> {
     r.onerror = reject;
     r.readAsDataURL(file);
   });
+}
+
+/** Normaliza datas para dd/mm/aaaa: ISO (aaaa-mm-dd) vira BR; BR passa direto. */
+function formatDate(s: string): string {
+  if (!s) return s;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s.trim());
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  return s.trim();
+}
+
+/** Movimento efetivo: coluna dedicada, ou a linha "Movimento DD/MM" do notes. */
+function effMovement(o: Offer): { delta: number; date: string } | null {
+  if (o.movement_delta != null) return { delta: o.movement_delta, date: o.movement_date ?? '' };
+  const m = /^Movimento (\d{2}\/\d{2}): (.*)$/m.exec(o.notes || '');
+  if (!m) return null;
+  const body = m[2];
+  if (body.includes('estável')) return { delta: 0, date: m[1] };
+  const d = /([+-]?\d+)/.exec(body.replace('▲', '').replace('▼', ''));
+  if (!d) return null;
+  const delta = parseInt(d[1], 10);
+  return { delta: body.includes('▼') ? -Math.abs(delta) : Math.abs(delta), date: m[1] };
+}
+
+/** Prioridade efetiva: coluna dedicada, ou a linha "Prioridade modelagem: #N" do notes. */
+function effPriority(o: Offer): { rank: number; reason: string } | null {
+  if (o.priority_rank != null) return { rank: o.priority_rank, reason: o.priority_reason ?? '' };
+  const m = /^Prioridade modelagem: #(\d+) — (.*)$/m.exec(o.notes || '');
+  if (!m) return null;
+  return { rank: parseInt(m[1], 10), reason: m[2].trim() };
 }
 
 const emptyForm = {
@@ -92,12 +127,15 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [tab, setTab] = useState<'offers' | 'movement' | 'priority'>('offers');
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [allOffers, setAllOffers] = useState<Offer[]>([]);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [countryFilter, setCountryFilter] = useState('');
   const [formatFilter, setFormatFilter] = useState('');
@@ -112,57 +150,110 @@ export default function App() {
   const [capturingAll, setCapturingAll] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const fileTargetRef = useRef<number | 'new' | null>(null);
+  const listAbortRef = useRef<AbortController | null>(null);
+  const listSeqRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // Busca com debounce: o campo atualiza na hora, a requisição espera 400 ms.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q), 400);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  /** Lista filtrada da aba Ofertas. Mantém a lista antiga visível enquanto
+   *  atualiza (sem "Carregando ofertas…" apagando tudo) e cancela a
+   *  requisição anterior para a resposta lenta não sobrescrever a nova. */
+  const loadList = useCallback(async () => {
+    const seq = ++listSeqRef.current;
+    listAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    listAbortRef.current = ctrl;
+    const firstLoad = listSeqRef.current === 1;
+    if (firstLoad) setLoading(true);
+    else setRefreshing(true);
     setError('');
     try {
       const params = new URLSearchParams({ per_page: '200', sort });
-      if (q.trim()) params.set('q', q.trim());
+      if (debouncedQ.trim()) params.set('q', debouncedQ.trim());
       if (statusFilter === '__fav') params.set('favorites', '1');
       else if (statusFilter) params.set('status', statusFilter);
       if (countryFilter) params.set('country', countryFilter);
       if (formatFilter) params.set('format', formatFilter);
       if (funnelFilter) params.set('funnel', funnelFilter);
-      const [list, st] = await Promise.all([
-        api(`/api/offers?${params}`),
-        api('/api/stats')
-      ]);
+      const list = await api(`/api/offers?${params}`, { signal: ctrl.signal });
+      if (seq !== listSeqRef.current) return; // resposta de busca antiga: descarta
       setOffers(list.offers);
       setTotal(list.total);
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
+      if (seq === listSeqRef.current) setError((e as Error).message);
+    } finally {
+      if (seq === listSeqRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [debouncedQ, statusFilter, countryFilter, formatFilter, funnelFilter, sort]);
+
+  /** Estatísticas + lista SEM filtros (abas Movimento e Prioridade e o
+   *  contador da aba de prioridade não dependem dos filtros da aba Ofertas).
+   *  Só roda na abertura e depois de mutações — não a cada tecla digitada. */
+  const loadMeta = useCallback(async () => {
+    try {
+      const [all, st] = await Promise.all([api('/api/offers?per_page=200&sort=ranking'), api('/api/stats')]);
+      setAllOffers(all.offers);
       setStats(st);
     } catch (e) {
       setError((e as Error).message);
-    } finally {
-      setLoading(false);
     }
-  }, [q, statusFilter, countryFilter, formatFilter, funnelFilter, sort]);
+  }, []);
 
   useEffect(() => {
-    const t = setTimeout(load, 250);
-    return () => clearTimeout(t);
-  }, [load]);
+    loadList();
+  }, [loadList]);
 
-  const favoritesCount = offers.filter((o) => o.is_favorite).length;
-  void favoritesCount;
+  useEffect(() => {
+    loadMeta();
+  }, [loadMeta]);
+
+  /** Recarrega lista filtrada + dados sem filtro (após criar/editar/excluir). */
+  const refreshAll = useCallback(() => {
+    loadList();
+    loadMeta();
+  }, [loadList, loadMeta]);
+
+  const hasActiveFilters = Boolean(
+    q.trim() || statusFilter || countryFilter || formatFilter || funnelFilter || sort !== 'ranking'
+  );
+
+  function clearFilters() {
+    setQ('');
+    setDebouncedQ('');
+    setStatusFilter('');
+    setCountryFilter('');
+    setFormatFilter('');
+    setFunnelFilter('');
+    setSort('ranking');
+  }
 
   const movement = useMemo(() => {
-    const withMov = offers.filter((o) => o.movement_delta !== null && o.movement_delta !== undefined);
+    const withMov = allOffers
+      .map((o) => ({ o, m: effMovement(o) }))
+      .filter((x): x is { o: Offer; m: { delta: number; date: string } } => x.m !== null);
     return {
-      up: withMov.filter((o) => (o.movement_delta ?? 0) > 0).sort((a, b) => (b.movement_delta ?? 0) - (a.movement_delta ?? 0)),
-      down: withMov.filter((o) => (o.movement_delta ?? 0) < 0).sort((a, b) => (a.movement_delta ?? 0) - (b.movement_delta ?? 0)),
-      stable: withMov
-        .filter((o) => (o.movement_delta ?? 0) === 0)
-        .sort((a, b) => b.creatives_count - a.creatives_count)
+      up: withMov.filter((x) => x.m.delta > 0).sort((a, b) => b.m.delta - a.m.delta),
+      down: withMov.filter((x) => x.m.delta < 0).sort((a, b) => a.m.delta - b.m.delta),
+      stable: withMov.filter((x) => x.m.delta === 0).sort((a, b) => b.o.creatives_count - a.o.creatives_count)
     };
-  }, [offers]);
+  }, [allOffers]);
 
   const priority = useMemo(
     () =>
-      offers
-        .filter((o) => o.priority_rank !== null && o.priority_rank !== undefined)
-        .sort((a, b) => (a.priority_rank ?? 0) - (b.priority_rank ?? 0) || b.creatives_count - a.creatives_count),
-    [offers]
+      allOffers
+        .map((o) => ({ o, p: effPriority(o) }))
+        .filter((x): x is { o: Offer; p: { rank: number; reason: string } } => x.p !== null)
+        // Ordena pelo RANK de prioridade (#1–#10), nunca por criativos.
+        .sort((a, b) => a.p.rank - b.p.rank || b.o.creatives_count - a.o.creatives_count),
+    [allOffers]
   );
 
   function flash(msg: string) {
@@ -173,7 +264,7 @@ export default function App() {
   async function setStatus(o: Offer, status: string) {
     try {
       await api(`/api/offers/${o.id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
-      load();
+      refreshAll();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -182,7 +273,7 @@ export default function App() {
   async function toggleFavorite(o: Offer) {
     try {
       await api(`/api/offers/${o.id}/favorite`, { method: 'PATCH' });
-      load();
+      refreshAll();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -198,7 +289,7 @@ export default function App() {
     try {
       await api(`/api/offers/${o.id}`, { method: 'DELETE' });
       flash(`Oferta #${o.id} excluída.`);
-      load();
+      refreshAll();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -210,7 +301,7 @@ export default function App() {
       const r = await api(`/api/offers/${o.id}/capture-first-fold`, { method: 'POST' });
       if (r.ok) {
         flash(`1ª dobra capturada para #${o.id}.`);
-        load();
+        refreshAll();
       } else {
         setError(r.error || 'Falha de captura.');
       }
@@ -224,7 +315,7 @@ export default function App() {
   async function removeImage(o: Offer) {
     try {
       await api(`/api/offers/${o.id}/image`, { method: 'DELETE' });
-      load();
+      refreshAll();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -235,7 +326,7 @@ export default function App() {
     try {
       const r = await api('/api/offers/capture-missing-first-folds', { method: 'POST' });
       flash(`Captura em lote: ${r.captured?.length ?? 0} capturadas, ${r.failed?.length ?? 0} falharam (og:image).`);
-      load();
+      refreshAll();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -268,7 +359,7 @@ export default function App() {
           body: JSON.stringify({ imageBase64: base64, mimeType: file.type })
         });
         flash('Imagem da 1ª dobra atualizada.');
-        load();
+        refreshAll();
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -289,7 +380,8 @@ export default function App() {
         format: offer.format,
         funnel: offer.funnel,
         price_text: offer.price_text,
-        price_value: offer.price_value != null ? String(offer.price_value) : '',
+        // Preço sempre com 2 casas (nunca o artefato float 19.899999…).
+        price_value: offer.price_value != null ? offer.price_value.toFixed(2) : '',
         creatives_count: String(offer.creatives_count),
         days_active: String(offer.days_active),
         ad_start_date: offer.ad_start_date,
@@ -318,6 +410,8 @@ export default function App() {
     if (!form.title.trim()) return setFormError('Título é obrigatório.');
     if (!isUrl(form.library_url)) return setFormError('Link da Biblioteca inválido.');
     if (!isUrl(form.sales_url)) return setFormError('Link da página/VSL/TSL/quiz inválido.');
+    const priceRaw = form.price_value.trim();
+    if (priceRaw && Number.isNaN(Number(priceRaw))) return setFormError('Preço (número) inválido — use só números, ex.: 19.90.');
     const payload: Record<string, unknown> = {
       title: form.title.trim(),
       advertiser: form.advertiser.trim(),
@@ -326,7 +420,7 @@ export default function App() {
       format: form.format,
       funnel: form.funnel,
       price_text: form.price_text.trim(),
-      price_value: form.price_value.trim() ? Number(form.price_value) : null,
+      price_value: priceRaw ? Number(priceRaw) : null,
       creatives_count: Number(form.creatives_count) || 0,
       days_active: Number(form.days_active) || 0,
       ad_start_date: form.ad_start_date.trim(),
@@ -348,17 +442,30 @@ export default function App() {
         flash('Nova oferta minerada registrada.');
       }
       setModal(null);
-      load();
+      refreshAll();
     } catch (err) {
       setFormError((err as Error).message);
     }
   }
 
-  const outOfCriteria = (o: Offer) => o.days_active < 20 || o.creatives_count < 18 || o.creatives_count > 80;
+  const outOfCriteria = (o: Offer) =>
+    o.days_active < OUT_MIN_DAYS || o.creatives_count < OUT_MIN_CREATIVES || o.creatives_count > OUT_MAX_CREATIVES;
+
+  const movementTotal = movement.up.length + movement.down.length + movement.stable.length;
 
   return (
     <div className="app" data-theme={theme}>
       <div className="page">
+        <header className="brand">
+          <div>
+            <h1>Ofertas Lowticket</h1>
+            <p className="muted">Mineração da Biblioteca de Anúncios — ofertas validadas, ranqueadas e prontas para modelar.</p>
+          </div>
+          <button className="btn-green new-offer-btn" onClick={() => openModal(null)}>
+            + Nova oferta
+          </button>
+        </header>
+
         <div className="topbar">
           <div className="tabs" role="tablist">
             <button className={tab === 'offers' ? 'tab active' : 'tab'} onClick={() => setTab('offers')}>
@@ -369,7 +476,7 @@ export default function App() {
               {movement.down.length > 0 && <span className="dot-red" title="Há ofertas em queda" />}
             </button>
             <button className={tab === 'priority' ? 'tab active' : 'tab'} onClick={() => setTab('priority')}>
-              Prioridade para modelar <span className="count">{priority.length}</span>
+              Prioridade para modelar <span className="count" title="Total de ofertas com prioridade — não muda com os filtros da aba Ofertas">{priority.length}</span>
             </button>
           </div>
           <button className="theme-btn" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} title="Alternar tema">
@@ -400,7 +507,7 @@ export default function App() {
                   <span className="stat-label">Média de criativos</span>
                   <span className="stat-value">{stats.avg_creatives}</span>
                 </div>
-                <div className="stat">
+                <div className="stat stat-modelar">
                   <span className="stat-label">P/ modelar</span>
                   <span className="stat-value">{stats.to_model}</span>
                 </div>
@@ -430,6 +537,14 @@ export default function App() {
             )}
 
             <section className="filters">
+              <div className="filters-head">
+                <h2>Filtros</h2>
+                {hasActiveFilters && (
+                  <button className="btn-text" onClick={clearFilters}>
+                    Limpar filtros
+                  </button>
+                )}
+              </div>
               <input
                 className="search"
                 type="search"
@@ -496,28 +611,44 @@ export default function App() {
               </div>
             </section>
 
-            {loading ? (
-              <p className="muted">Carregando ofertas…</p>
+            {loading && offers.length === 0 ? (
+              <section className="list" aria-label="Carregando ofertas">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <article key={i} className="card skeleton-card" aria-hidden="true">
+                    <div className="skeleton skeleton-img" />
+                    <div className="card-body">
+                      <div className="skeleton skeleton-line" />
+                      <div className="skeleton skeleton-line short" />
+                      <div className="skeleton skeleton-line" />
+                    </div>
+                  </article>
+                ))}
+              </section>
             ) : offers.length === 0 ? (
               <div className="empty">
                 <p>Nenhuma oferta encontrada com esses filtros.</p>
+                {hasActiveFilters && (
+                  <button className="btn-green" onClick={clearFilters}>
+                    Limpar filtros
+                  </button>
+                )}
               </div>
             ) : (
               <section className="list">
                 {offers.map((o, i) => (
                   <article key={o.id} className={o.status === 'descartada' ? 'card discarded' : 'card'}>
-                    <div className="rank">#{i + 1}</div>
                     {o.has_image && o.image_url ? (
                       <a href={o.sales_url} target="_blank" rel="noreferrer" className="fold" title="Toque para abrir a página">
+                        <div className="rank">#{i + 1}</div>
                         <img src={o.image_url} alt={`1ª dobra — ${o.title}`} loading="lazy" />
                         <span className="fold-badge">1ª DOBRA</span>
                         <span className="fold-hint">Toque para abrir a página</span>
                       </a>
                     ) : (
                       <div className="fold no-image">
-                        <span className="fold-badge">SEM IMAGEM</span>
-                        <p>Sem imagem da 1ª dobra.</p>
-                        <button className="btn-green" disabled={busyId === o.id} onClick={() => captureOne(o)}>
+                        <span className="noimg-rank">#{i + 1}</span>
+                        <span className="noimg-text">Sem imagem da 1ª dobra</span>
+                        <button className="btn-green btn-compact" disabled={busyId === o.id} onClick={() => captureOne(o)}>
                           {busyId === o.id ? 'Capturando…' : 'Capturar da página'}
                         </button>
                       </div>
@@ -557,13 +688,13 @@ export default function App() {
                           <span className="metric-value">{o.creatives_count}</span>
                           <span className="metric-label">criativos ativos</span>
                           <div className="progress">
-                            <div style={{ width: `${Math.min(100, (o.creatives_count / 80) * 100)}%` }} />
+                            <div style={{ width: `${Math.min(100, (o.creatives_count / 90) * 100)}%` }} />
                           </div>
                         </div>
                         <div className="metric">
                           <span className="metric-value">{o.days_active}</span>
                           <span className="metric-label">dias ativo</span>
-                          {o.ad_start_date && <span className="metric-sub">desde {o.ad_start_date}</span>}
+                          {o.ad_start_date && <span className="metric-sub">desde {formatDate(o.ad_start_date)}</span>}
                         </div>
                         <div className="metric">
                           <span className="metric-value price">{o.price_text || '—'}</span>
@@ -571,14 +702,17 @@ export default function App() {
                         </div>
                       </div>
                       {outOfCriteria(o) && (
-                        <p className="warn">⚠ Fora do critério — dias ativo &lt; 20, criativos &lt; 18 ou &gt; 80.</p>
+                        <p className="warn">
+                          ⚠ Fora do critério — dias ativo &lt; {OUT_MIN_DAYS}, criativos &lt; {OUT_MIN_CREATIVES} ou &gt;{' '}
+                          {OUT_MAX_CREATIVES}.
+                        </p>
                       )}
                       {o.keyword && (
                         <p className="keyword">
                           Busca: <strong>{o.keyword}</strong>
                         </p>
                       )}
-                      {o.notes && <p className="notes">{o.notes}</p>}
+                      {o.notes && <NotesBlock notes={o.notes} />}
                       <div className="actions">
                         <a href={o.library_url} target="_blank" rel="noreferrer" className="btn-link">
                           Biblioteca
@@ -606,8 +740,9 @@ export default function App() {
                 ))}
               </section>
             )}
-            <p className="muted">
+            <p className="muted results-line">
               Exibindo {offers.length} de {total} ofertas.
+              {refreshing && <span className="refreshing">Atualizando…</span>}
             </p>
           </>
         )}
@@ -619,8 +754,9 @@ export default function App() {
               <p className="muted">
                 ▲ {movement.up.length} em crescimento · ▼ {movement.down.length} em queda · — {movement.stable.length} estáveis
               </p>
+              <p className="muted">Variação de criativos entre as conferências diárias das 05h. Não muda com os filtros da aba Ofertas.</p>
             </div>
-            {movement.up.length + movement.down.length + movement.stable.length === 0 ? (
+            {movementTotal === 0 ? (
               <div className="empty">
                 <p>
                   <strong>Nenhum movimento registrado ainda.</strong>
@@ -628,7 +764,7 @@ export default function App() {
                 <p>
                   A conferência diária das 05h ainda não registrou variação de criativos para nenhuma oferta. Assim que a
                   atualização das 05h rodar (via POST /api/sync/movement), as ofertas aparecem aqui separadas em Em
-                  crescimento, Em queda e Estáveis.
+                  crescimento, Em queda e Estáveis — com o delta e a data de cada uma.
                 </p>
               </div>
             ) : (
@@ -636,24 +772,24 @@ export default function App() {
                 {movement.up.length > 0 && (
                   <>
                     <h3 className="group-title up">▲ Em crescimento</h3>
-                    {movement.up.map((o) => (
-                      <MovementRow key={o.id} o={o} />
+                    {movement.up.map(({ o, m }) => (
+                      <MovementRow key={o.id} o={o} delta={m.delta} date={m.date} />
                     ))}
                   </>
                 )}
                 {movement.down.length > 0 && (
                   <>
                     <h3 className="group-title down">▼ Em queda</h3>
-                    {movement.down.map((o) => (
-                      <MovementRow key={o.id} o={o} />
+                    {movement.down.map(({ o, m }) => (
+                      <MovementRow key={o.id} o={o} delta={m.delta} date={m.date} />
                     ))}
                   </>
                 )}
                 {movement.stable.length > 0 && (
                   <>
                     <h3 className="group-title">— Estáveis</h3>
-                    {movement.stable.map((o) => (
-                      <MovementRow key={o.id} o={o} />
+                    {movement.stable.map(({ o, m }) => (
+                      <MovementRow key={o.id} o={o} delta={m.delta} date={m.date} />
                     ))}
                   </>
                 )}
@@ -667,6 +803,7 @@ export default function App() {
             <div className="section-head">
               <h2>Prioridade para modelar</h2>
               <p className="muted">Ranking da revisão de potencial — do maior para o menor potencial de modelagem.</p>
+              <p className="muted">Ranking total — não muda com os filtros da aba Ofertas.</p>
             </div>
             {priority.length === 0 ? (
               <div className="empty">
@@ -680,9 +817,9 @@ export default function App() {
               </div>
             ) : (
               <ol className="priority-list">
-                {priority.map((o, i) => (
+                {priority.map(({ o, p }) => (
                   <li key={o.id} className="priority-row">
-                    <span className="pos">{i + 1}º</span>
+                    <span className="pos">#{p.rank}</span>
                     <div className="priority-main">
                       <strong>{o.title}</strong>
                       <span className="muted">
@@ -691,7 +828,7 @@ export default function App() {
                       <span className="muted">
                         {o.price_text} · {o.days_active} dias ativo · {o.creatives_count} criativos
                       </span>
-                      {o.priority_reason && <span className="reason">{o.priority_reason}</span>}
+                      {p.reason && <span className="reason">{p.reason}</span>}
                     </div>
                     <a href={o.library_url} target="_blank" rel="noreferrer" className="btn-link">
                       Biblioteca
@@ -701,12 +838,6 @@ export default function App() {
               </ol>
             )}
           </section>
-        )}
-
-        {tab === 'offers' && (
-          <button className="fab" onClick={() => openModal(null)}>
-            + Nova oferta
-          </button>
         )}
       </div>
 
@@ -771,8 +902,9 @@ export default function App() {
                 <label>
                   Preço (número)
                   <input
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="19.90"
                     value={form.price_value}
                     onChange={(e) => setForm({ ...form, price_value: e.target.value })}
                   />
@@ -854,15 +986,30 @@ export default function App() {
   );
 }
 
-function MovementRow({ o }: { o: Offer }) {
-  const delta = o.movement_delta ?? 0;
+/** Notas do card: mostra as 3 primeiras linhas e expande para o texto completo. */
+function NotesBlock({ notes }: { notes: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = notes.length > 240;
+  return (
+    <div className="notes-wrap">
+      <p className={expanded || !long ? 'notes' : 'notes clamped'}>{notes}</p>
+      {long && (
+        <button type="button" className="notes-toggle" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? 'Ver menos' : 'Ver notas completas'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MovementRow({ o, delta, date }: { o: Offer; delta: number; date: string }) {
   const cls = delta > 0 ? 'up' : delta < 0 ? 'down' : 'stable';
   return (
     <div className={`movement-row ${cls}`}>
       <div className="movement-main">
         <strong>{o.title}</strong>
         <span className="muted">
-          {o.country} · {o.movement_date ? `Movimento ${o.movement_date}` : 'sem data'}
+          {o.country} · {date ? `Movimento ${date}` : 'sem data'}
         </span>
       </div>
       <span className="movement-creatives">{o.creatives_count} criativos</span>
